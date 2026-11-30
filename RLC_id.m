@@ -1,7 +1,7 @@
 %% ========================================================================
 %  Project:      RLC Circuit System Identification Using Hankel Matrices
 %
-%  Authors:       Zach, Jake, Riley, Kobe
+%  Authors:       Zach Brewer, Jake Stanley, Riley Pogue, Kobe Prior
 %  Date:         November 13, 2026
 %
 %  Description:

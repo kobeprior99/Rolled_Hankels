@@ -144,7 +144,7 @@ function [A_d, B_d, C_d, D_d, order] = estimateSS(h, N, threshold)
 
     timer = tic;
 
-    [~, S1, ~] = svd(H0, 'econ');
+    [U1, S1, V1] = svd(H0, 'econ');
 
     full_svd_time = toc(timer);
 

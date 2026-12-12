@@ -165,9 +165,15 @@ function [A_d, B_d, C_d, D_d, order] = estimateSS(h, N, threshold)
     %% Truncated SVD
 
     timer = tic;
+    % Jake: we could probably save time here by just using U,S,V from the
+    % first SVD and then truncating from there
+    % [U2, S2, V2] = svds(H0, order); 
 
-    [U2, S2, V2] = svds(H0, order);
-
+    % Truncating by hand
+    U2 = U1(:,1:order);
+    S2 = S1(1:order,1:order);
+    V2 = V1(:,1:order);
+    
     truncated_svd_time = toc(timer);
 
     fprintf('Truncated SVD:           %.6f s\n', truncated_svd_time);

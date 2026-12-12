@@ -1,0 +1,36 @@
+%This file will contain code showing how we can control the output of a changing system with real time sys id
+function [] = control_changing_system()
+    % ----- SYSTEM ID -----
+    % ADD IN SYSTEM ID FUNCTION HERE
+
+    % ----- CONTROL -----
+    % Initialize controller if it doesn't exist
+    if not(exist("controller", "var"))
+        controller = initializeMPC(sys, u_max, u_min);
+    end
+    % Find next control
+    u = runMPC(sys, y_ref, y, controller);
+
+    % ----- SYSTEM RESPONSE -----
+    % ADD IN SYSR
+end
+
+function u = runMPC(sys, y_ref, y, controller)
+    u = mpcmoveAdaptive(controller.mpcObj, controller.xmpc, sys, controller.nominal, y, y_ref);
+end
+
+function controller  = initializeMPC(sys, u_max, u_min)
+    % first number is prediction horizon, second is the control horizon
+    mpcObj = mpc(sys, sys.Ts, 15, 5); 
+    if exist('u_max','var')
+        mpcObj.MV.max = u_max
+    end
+    if exist('u_min','var')
+        mpcObj.MV.min = u_min
+    end
+
+    % Output controller struct
+    controller.mpcObj = mpcObj; % MPC object
+    controller.xmpc = mpcstate(mpcObj); % prev system state
+    controller.nominal = mpcobj.Model.Nominal; % Nominal state/input/output
+end

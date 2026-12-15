@@ -134,6 +134,17 @@ ylabel("Amplitude")
 title("MPC and OKID On a Changing RLC System")
 grid on
 
+figure(2)
+plot(t_c(1:N,1), abs(y_ref-y), LineWidth=1.5)
+change_idx = [2001, 8001, 14001];
+change_times = t_c(change_idx, 1);
+xline(change_times, "k--", ["R doubles", "L doubles", "C doubles"], Alpha=0.4, LineWidth=1.2, HandleVisibility="off");
+xlabel("Time (s)")
+ylabel("Error (V)")
+title("Absolute Error")
+grid on
+
+
 %% MPC Functions
 function u = runMPC(sys, y_ref, y, controller)
     u = mpcmoveAdaptive(controller.mpcObj, controller.xmpc, sys, controller.nominal, y, y_ref);

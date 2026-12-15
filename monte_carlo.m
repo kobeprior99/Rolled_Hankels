@@ -5,8 +5,7 @@
 %  Date:         November 13, 2026
 %
 %  Description:
-%      Data-driven system identification of a second-order RLC circuit
-%      using Hankel matrices, SVD, and state-space realization.
+%      Monte Carlo Experiments to test ERA resistance to noise.
 %
 %  ========================================================================
 
@@ -14,10 +13,12 @@ clc;
 close all;
 
 % Signal to noise ratio
-SNR = [0 0.1 1 5 10 15 20 30 50];
+SNR = [0 0.01 0.1 1 5 10 15 20 30 50];
 
 % timestep
 dt = 1e-4;
+
+noise_type = "narrow";
 
 %% ========================================================================
 % 1. Define Original System
@@ -46,7 +47,7 @@ Cc4 = [0 0 0 1];
 Dc4 = 0;
 
 
-sys_original = ss(Ac4, Bc4, Cc4, Dc4);
+sys_original = ss(Ac, Bc, Cc, Dc);
 
 %% ========================================================================
 % 2. Generate Impulse Response
@@ -67,17 +68,23 @@ sys_est = ss(A_est, B_est, C_est, D_est, dt);
 
 u = ones(size(t));
 
+
 %% ========================================================================
 % MONTE CARLO NOISE ANALYSIS
 % ========================================================================
 
 nTrials = 50;
 
-era_est_err = zeros(nTrials, numel(SNR));
-era_est_MSE = zeros(nTrials, numel(SNR));
-era_order = zeros(nTrials, numel(SNR));
+% Noise configurations
+noise_types = ["white", "pink", "narrow"];
+nNoise = numel(noise_types);
 
-% Clean reference responses
+% Preallocate results: [trial, SNR, noise type]
+era_est_err = NaN(nTrials, numel(SNR), nNoise);
+era_est_MSE = NaN(nTrials, numel(SNR), nNoise);
+era_order   = NaN(nTrials, numel(SNR), nNoise);
+
+% Clean reference response
 y_est = lsim(sys_original_discrete, u, t);
 
 % Reference impulse response RMS
@@ -85,82 +92,107 @@ signal_rms = sqrt(mean(h.^2));
 
 rng(1);
 
-for trial = 1:nTrials
+%% Run Monte Carlo simulation for each noise type
 
-    % Generate one noise realization per trial
-    noise_base = randn(size(h));
+for k = 1:nNoise
 
-    % Normalize noise to unit RMS
-    noise_base = noise_base / sqrt(mean(noise_base.^2));
+    noise_type = noise_types(k);
 
-    for i = 1:numel(SNR)
+    for trial = 1:nTrials
 
-        % Calculate required noise amplitude
-        noise_rms = signal_rms / 10^(SNR(i)/20);
+        % Generate one noise realization per trial
+        noise_base = generate_noise(noise_type, size(h), 500, 10);
 
-        % Generate noisy impulse response
-        h_noisy = h + noise_rms * noise_base;
+        % Normalize noise to unit RMS
+        noise_base = noise_base / sqrt(mean(noise_base.^2));
 
-        % Identify fixed second-order model
-        [A_n, B_n, C_n, D_n, order_n] = ...
-            estimateSS(h_noisy, N, 2);
+        for i = 1:numel(SNR)
 
-        % Enforce known zero direct feedthrough
-        D_n = 0;
+            % Calculate required noise amplitude
+            noise_rms = signal_rms / 10^(SNR(i)/20);
 
-        noise_est = ss(A_n, B_n, C_n, D_n, dt);
+            % Generate noisy impulse response
+            h_noisy = h + noise_rms * noise_base;
 
-        % Check stability
-        if any(abs(eig(A_n)) >= 1)
-            era_est_err(trial,i) = NaN;
-            era_est_MSE(trial,i) = NaN;
-            continue;
+            % Identify fixed second-order model
+            [A_n, B_n, C_n, D_n, order_n] = ...
+                estimateSS(h_noisy, N, 2);
+
+            % Enforce known zero direct feedthrough
+            D_n = 0;
+
+            noise_est = ss(A_n, B_n, C_n, D_n, dt);
+
+            % Check stability
+            if any(abs(eig(A_n)) >= 1)
+                continue;
+            end
+
+            % Validate using clean step input
+            y_noise = lsim(noise_est, u, t);
+
+            % Compare noisy ERA against ideal system
+            [rel_err, mse] = test_parameters(y_est, y_noise);
+
+            era_est_err(trial,i,k) = rel_err;
+            era_est_MSE(trial,i,k) = mse;
+            era_order(trial,i,k) = order_n;
 
         end
-
-        % Validate using clean step input
-        y_noise = lsim(noise_est, u, t);
-
-        % Compare noisy ERA against ideal system
-        [rel_err, mse] = test_parameters(y_est, y_noise);
-
-        era_est_err(trial,i) = rel_err;
-        era_est_MSE(trial,i) = mse;
-        era_order(trial, i) = order_n;
-
     end
 end
 
-% Average errors across trials
-era_est_err = mean(era_est_err, 1, 'omitnan');
-era_est_MSE = mean(era_est_MSE, 1, 'omitnan');
-era_order   = mean(era_order, 1);
+%% Average errors across trials
+
+era_est_err_avg = squeeze(mean(era_est_err, 1, 'omitnan'));
+era_est_MSE_avg = squeeze(mean(era_est_MSE, 1, 'omitnan'));
+era_order_avg   = squeeze(mean(era_order, 1, 'omitnan'));
+
+%% ========================================================================
+% PLOT RESULTS FOR ALL THREE NOISE TYPES
+% ========================================================================
 
 figure;
+
+noise_labels = {'White Noise', 'Pink Noise', 'Narrowband Noise'};
+plot_markers = {'o-', 's-', 'd-'};
 
 %% MSE Comparison
 
 subplot(2,1,1);
+hold on;
 
-plot(SNR, era_est_MSE, 's-', 'LineWidth', 1.5);
+for k = 1:nNoise
+    semilogy(SNR, era_est_MSE_avg(:,k), plot_markers{k}, ...
+        'LineWidth', 1.5);
+end
+set(gca, 'YScale', 'log');
 xlabel('SNR (dB)');
 ylabel('Mean Squared Error (V^2)');
-title('MSE vs Input Impulse Response SNR (4th order system)');
+title('MSE vs Input Impulse Response SNR');
 
-legend('Ideal System vs Noisy ERA', 'Location', 'best');
+legend(noise_labels, 'Location', 'best');
 grid on;
-
+hold off;
 
 %% Relative Error Comparison
-subplot(2,1,2);
 
-plot(SNR, era_est_err, 's-', 'LineWidth', 1.5);
+subplot(2,1,2);
+hold on;
+
+for k = 1:nNoise
+    semilogy(SNR, era_est_err_avg(:,k), plot_markers{k}, ...
+        'LineWidth', 1.5);
+end
+set(gca, 'YScale', 'log');
 xlabel('SNR (dB)');
 ylabel('Relative Error');
-title('Relative Error vs Input Impulse Response SNR (4th order system)');
+title('Relative Error vs Input Impulse Response SNR');
 
-legend('Ideal System vs Noisy ERA', 'Location', 'best');
+legend(noise_labels, 'Location', 'best');
 grid on;
+hold off;
+
 
 %% ========================================================================
 % SYSTEM IDENTIFICATION FUNCTION
@@ -195,14 +227,7 @@ function [A_d, B_d, C_d, D_d, order] = estimateSS(h, N, low_order)
         order = low_order;
     end
 
-    %{
-    figure;
-    semilogy(1:length(relative_sv), relative_sv, 'o-');
-    xlabel('Singular value index');
-    ylabel('Normalized singular value');
-    title('Normalized singluar value distribution');
-    fprintf('Estimated order:         %d\n', order);
-    %}
+
     %% Truncated SVD
 
     % Jake: we could probably save time here by just using U,S,V from the
@@ -250,3 +275,14 @@ function [relative_error, mse] = test_parameters(y_original, y_test)
     mse = mean((y_original-y_test).^2);
 end
 
+function noise = generate_noise(type, n, fc, bw)
+    % Default noise is white    
+    if type == "pink"
+        noise = pinknoise(n);
+    elseif type == "narrow"
+        noise = randn(n);
+        noise = bandpass(noise, [fc - bw/2, fc + bw/2],10000);
+    else
+        noise = randn(n);
+    end
+end
